@@ -7,6 +7,8 @@ import {
 import { resolveGoatUrlBySku } from "./goatSlug.js";
 import { buildSizeMap } from "./sizeNormalization.js";
 import { STATUS } from "./constants.js";
+import { nextOfferTask } from "./offers.js";
+import { mainPurchaseLimit } from "./offerRules.js";
 
 function normalizeLookup(value) {
   if (Array.isArray(value)) return value[0];
@@ -73,7 +75,7 @@ function getGoatAccountGroupKey(fields) {
   return getGoatRunnerName(fields);
 }
 
-function recordMatchesRunner(fields, runnerName, accountGroupKey) {
+export function recordMatchesRunner(fields, runnerName, accountGroupKey) {
   if (!isEnabled(fields["Merchant GOAT Auto Purchase Enabled"])) {
     return false;
   }
@@ -110,7 +112,7 @@ function getGoatOrderNumber(fields) {
   return normalizeLookup(fields["GOAT Order Number"]);
 }
 
-export async function getNextTask({ runnerName, accountGroupKey }) {
+export async function getNextTask({ runnerName, accountGroupKey, offers = false }) {
   const normalizedRunnerName = normalizeKey(runnerName);
   const normalizedAccountGroupKey = normalizeKey(accountGroupKey);
 
@@ -119,19 +121,43 @@ export async function getNextTask({ runnerName, accountGroupKey }) {
   }
 
   /*
+   * 0. Taking offers down and checking which were accepted. Only for an
+   * extension that can do offers; an older one gets purchases alone.
+   */
+  const runner = {
+    runnerName: normalizedRunnerName,
+    accountGroupKey: normalizedAccountGroupKey
+  };
+  const matches = (fields) =>
+    recordMatchesRunner(fields, normalizedRunnerName, normalizedAccountGroupKey);
+
+  let buyNow = null;
+
+  if (offers) {
+    const urgent = await nextOfferTask({ runner, matches, step: "urgent" });
+    if (urgent?.purchase) buyNow = urgent;
+    else if (urgent) return urgent;
+  }
+
+  /*
    * 1. EERST NIEUWE GOAT PURCHASES
    */
   const records = await fetchGoatPurchaseCandidates();
 
-  const eligible = sortOldestFirst(
-    records.filter((record) => {
-      return recordMatchesRunner(
-        record.fields,
-        normalizedRunnerName,
-        normalizedAccountGroupKey
+  // On the main account only up to the price that leaves our margin, and only
+  // for stores that really buy; the others have GOAT on to see prices.
+  const purchaseLimit = (fields) =>
+    getGoatAccountMode(fields) === "MAIN_ACCOUNT"
+      ? mainPurchaseLimit(fields)
+      : parseMoney(fields["Maximum Buying Price"]);
+
+  const eligible = buyNow
+    ? [buyNow.purchase]
+    : sortOldestFirst(
+        records.filter(
+          (record) => matches(record.fields) && Number.isFinite(purchaseLimit(record.fields))
+        )
       );
-    })
-  );
 
   if (eligible.length) {
     const record = eligible[0];
@@ -140,7 +166,7 @@ export async function getNextTask({ runnerName, accountGroupKey }) {
     const sku = getSku(f);
     const brand = getBrand(f);
     const euSize = normalizeLookup(f["Size"]);
-    const maxBuyingPrice = parseMoney(f["Maximum Buying Price"]);
+    const maxBuyingPrice = buyNow ? buyNow.limit : purchaseLimit(f);
 
     if (!sku || !brand || !euSize || !Number.isFinite(maxBuyingPrice)) {
       await failRecord(
@@ -218,6 +244,11 @@ export async function getNextTask({ runnerName, accountGroupKey }) {
         accountMode: getGoatAccountMode(f)
       }
     };
+  }
+
+  if (offers) {
+    const offer = await nextOfferTask({ runner, matches, step: "normal" });
+    if (offer) return offer;
   }
 
   /*

@@ -6,7 +6,7 @@ import { startRunnerHealthChecks } from "./runnerHealth.js";
 dotenv.config();
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (req, res) => {
   res.json({

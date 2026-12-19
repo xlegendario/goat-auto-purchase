@@ -31,6 +31,15 @@ export async function submitTaskResult(recordId, payload) {
 
   const status = payload.status;
 
+  // A dry run stops before paying. Booked as bought it would become a pair in
+  // stock and an invoice.
+  if (status === "DRY_RUN") {
+    return await updateOrder(recordId, {
+      "GOAT LastAction": STATUS.NO_VALID_PRICE,
+      "GOAT ErrorMessage": textOrEmpty(payload.errorMessage)
+    });
+  }
+
   if (!ALLOWED_STATUSES.has(status)) {
     throw new Error(`Invalid GOAT result status: ${status}`);
   }

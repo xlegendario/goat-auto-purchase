@@ -14,7 +14,20 @@ if (document.readyState === "complete") {
   window.addEventListener("load", onPageReady, { once: true });
 }
 
+// Any goat.com tab used to pick up the running task, so a second tab could buy
+// the same pair again. Only the tab the runner opened may work.
+async function isRunnerTab() {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const answer = await chrome.runtime.sendMessage({ type: "IS_RUNNER_TAB" }).catch(() => null);
+    if (answer?.isRunnerTab) return true;
+    await sleep(500);
+  }
+  return false;
+}
+
 async function onPageReady() {
+  if (!(await isRunnerTab())) return;
+
   const stored = await chrome.storage.local.get("currentTask");
   currentTask = stored.currentTask || null;
 
@@ -51,6 +64,7 @@ async function onPageReady() {
   setTimeout(() => {
     runGoatFlow().catch((err) => {
       console.error("GOAT flow failed:", err);
+      if (isOfferTask(currentTask)) return;
 
       reportTaskResult("PURCHASE_FAILED", {
         errorMessage: err.message
@@ -79,6 +93,11 @@ async function runGoatFlow() {
   if (!currentTask) return;
 
   if (await stopIfNeeded("start")) return;
+
+  if (isOfferTask(currentTask)) {
+    await runOfferFlow();
+    return;
+  }
 
   console.log("Starting GOAT purchase flow:", currentTask);
 
@@ -1233,7 +1252,7 @@ async function handleCheckoutPage() {
   if (currentTask.dryRun === true) {
     console.log("DRY_RUN enabled. Not clicking Securely Place Order.");
 
-    await reportTaskResult("PURCHASED", {
+    await reportTaskResult("DRY_RUN", {
       finalPrice,
       boughtSize,
       errorMessage: "DRY_RUN: checkout validated, order not actually placed"

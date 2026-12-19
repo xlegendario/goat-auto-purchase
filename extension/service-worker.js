@@ -80,7 +80,7 @@ let lastHeartbeatAt = 0;
 // captcha turns every task into one of these. "Not found" and price results
 // are about the product, not the runner, so they do not count.
 function isFailureStatus(status) {
-  return status === "PURCHASE_FAILED" || status === "ORDER_SYNC_FAILED";
+  return ["PURCHASE_FAILED", "ORDER_SYNC_FAILED", "OFFER_BLOCKED"].includes(status);
 }
 
 /*
@@ -132,6 +132,7 @@ async function sendHeartbeat({ force = false, runnerEnabled = true } = {}) {
         runnerName: CONFIG.RUNNER_NAME,
         accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY,
         runnerEnabled,
+        extensionVersion: chrome.runtime.getManifest().version,
         ...data
       })
     });
@@ -303,6 +304,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       });
     });
+
+    return true;
+  }
+
+  if (message.type === "IS_RUNNER_TAB") {
+    chrome.storage.local.get(["runnerTabId"]).then(({ runnerTabId }) => {
+      sendResponse({ isRunnerTab: !!runnerTabId && sender.tab?.id === runnerTabId });
+    });
+
+    return true;
+  }
+
+  // Halfway a task: written down at once, the task goes on.
+  if (message.type === "TASK_PROGRESS") {
+    submitTaskResult(message.payload)
+      .then((result) => sendResponse({ ok: true, result }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
 
     return true;
   }
@@ -556,7 +574,9 @@ async function fetchNextTask() {
     },
     body: JSON.stringify({
       runnerName: CONFIG.RUNNER_NAME,
-      accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY
+      accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY,
+      offers: true,
+      extensionVersion: chrome.runtime.getManifest().version
     })
   });
 
@@ -579,7 +599,13 @@ async function submitTaskResult(payload) {
     headers: {
       "Content-Type": "application/json"
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({
+      ...payload,
+      runner: {
+        runnerName: CONFIG.RUNNER_NAME.toLowerCase(),
+        accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY.toLowerCase()
+      }
+    })
   });
 
   const data = await res.json();

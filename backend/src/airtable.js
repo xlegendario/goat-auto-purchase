@@ -61,6 +61,47 @@ export async function fetchGoatPurchaseCandidates() {
   return await fetchAllRecords(url);
 }
 
+// Everything the offers need, for orders that may get one or still have one.
+const OFFER_FIELDS = [
+  "Order ID", "Order Date", "Store Name", "SKU", "Size", "Brand", "Delivery",
+  "Fulfillment Status", "Most Valid Sourcing", "Linked Inventory Unit",
+  "Target Buying Price", "Maximum Buying Price", "LastSneakeraskPoll",
+  "StockX Offer Start Time", "Outsource Start Time", "StockX Order Number", "LastAction",
+  "GOAT Order Number", "GOAT LastAction", "GOAT Address", "GOAT Payment Method", "GOAT Creditcard",
+  "Merchant GOAT Auto Purchase Enabled", "Merchant GOAT Offers Enabled", "Merchant GOAT Account Mode",
+  "Merchant GOAT Runner Name", "Merchant GOAT Account Group Key",
+  "GOAT Offer ID", "GOAT Offer Live?", "GOAT Offer Total", "GOAT Offer USD", "GOAT Offer Size",
+  "GOAT Offer Order Number", "GOAT Offer Placed At", "GOAT Offer Updated At", "GOAT Offer Error"
+];
+
+export async function fetchOfferRecords() {
+  const url = new URL(tableUrl(ORDERS_TABLE));
+
+  url.searchParams.set(
+    "filterByFormula",
+    `OR(
+      {GOAT Offer ID}!="",
+      AND(
+        {Merchant GOAT Offers Enabled}=1,
+        {Fulfillment Status}="Outsource",
+        {Most Valid Sourcing}="StockX",
+        DATETIME_DIFF(NOW(),{Order Date},'hours')<144
+      )
+    )`
+  );
+  OFFER_FIELDS.forEach((field) => url.searchParams.append("fields[]", field));
+
+  return await fetchAllRecords(url);
+}
+
+export async function findOrderByGoatNumber(orderNumber) {
+  const url = new URL(tableUrl(ORDERS_TABLE));
+  url.searchParams.set("filterByFormula", `{GOAT Order Number}&''='${escapeFormulaValue(orderNumber)}'`);
+  url.searchParams.append("fields[]", "Order ID");
+
+  return (await fetchAllRecords(url))[0] || null;
+}
+
 export async function fetchGoatOrderSyncCandidates() {
   const url = new URL(tableUrl(ORDERS_TABLE));
 

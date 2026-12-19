@@ -71,7 +71,7 @@ function detailLines(heartbeat) {
   return lines;
 }
 
-async function postToDiscord(content) {
+export async function postToDiscord(content) {
   // Read per call: dotenv runs after the imports have been evaluated.
   const webhookUrl = process.env.DISCORD_RUNNER_ALERTS_WEBHOOK;
 
@@ -112,6 +112,7 @@ export function recordHeartbeat(body) {
     runnerName,
     accountGroupKey: String(body.accountGroupKey || "").trim() || null,
     runnerEnabled: body.runnerEnabled !== false,
+    extensionVersion: body.extensionVersion || null,
     lastLoopAt: body.lastLoopAt || null,
     lastResultAt: body.lastResultAt || null,
     lastResultAction: body.lastResultAction || null,

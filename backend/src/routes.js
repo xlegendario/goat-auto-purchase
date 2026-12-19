@@ -1,5 +1,6 @@
 import express from "express";
-import { getNextTask } from "./tasks.js";
+import { getNextTask, recordMatchesRunner } from "./tasks.js";
+import { offerStatus, submitOfferResult } from "./offers.js";
 import { submitTaskResult } from "./results.js";
 import { recordHeartbeat, getRunnerHealth } from "./runnerHealth.js";
 
@@ -14,7 +15,8 @@ router.post("/tasks/next", async (req, res) => {
 
     const task = await getNextTask({
       runnerName,
-      accountGroupKey
+      accountGroupKey,
+      offers: req.body.offers === true
     });
 
     res.json({
@@ -38,7 +40,14 @@ router.post("/tasks/:recordId/result", async (req, res) => {
       body: req.body
     });
 
-    const result = await submitTaskResult(req.params.recordId, req.body);
+    const isOffer = String(req.body?.status || "").startsWith("OFFER_");
+    const runner = req.body?.runner || {};
+    const result = isOffer
+      ? await submitOfferResult(req.params.recordId, {
+          ...req.body,
+          matches: (fields) => recordMatchesRunner(fields, runner.runnerName, runner.accountGroupKey)
+        })
+      : await submitTaskResult(req.params.recordId, req.body);
 
     res.json({
       ok: true,
@@ -61,6 +70,10 @@ router.post("/runner/heartbeat", (req, res) => {
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
+});
+
+router.get("/offers/status", (req, res) => {
+  res.json({ ok: true, ...offerStatus() });
 });
 
 router.get("/runner/health", (req, res) => {
