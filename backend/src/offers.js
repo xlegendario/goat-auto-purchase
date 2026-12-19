@@ -25,9 +25,9 @@ const BUY_NOW_VALID_MS = 15 * 60 * 1000;
 const GONE_AFTER_MS = 10 * 60 * 1000;
 const GONE_AFTER_SWEEPS = 2;
 
-// How many offers one account may have out. Starts small on purpose; raise it
-// on Render once the first ones went well.
-const maxLive = () => Number(process.env.GOAT_OFFER_MAX_LIVE ?? 5);
+// How many offers one account may have out, all its stores together. A safety
+// stop, not a target: there are about 130 orders for the main account.
+const maxLive = () => Number(process.env.GOAT_OFFER_MAX_LIVE ?? 250);
 
 let cache = { at: 0, records: [] };
 const locks = new Map();       // recordId -> until
