@@ -432,6 +432,7 @@ export function offerStatus() {
   const now = Date.now();
   return {
     startedAt,
+    directBuysTried: buyNowTried.size,
     maxLive: maxLive(),
     cachedOrders: cache.records.length,
     withOffer: cache.records.filter((record) => first(record.fields["GOAT Offer ID"])).length,
