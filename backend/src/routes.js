@@ -16,7 +16,8 @@ router.post("/tasks/next", async (req, res) => {
     const task = await getNextTask({
       runnerName,
       accountGroupKey,
-      offers: req.body.offers === true
+      // 1.3.0 sent changes without GOAT's session token; GOAT refuses those.
+      offers: req.body.offers === true && req.body.extensionVersion !== "1.3.0"
     });
 
     res.json({

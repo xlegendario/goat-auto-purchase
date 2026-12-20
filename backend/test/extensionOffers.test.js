@@ -23,7 +23,7 @@ function page({ task, path = "/account/offers", ask = 20000, active = [], body =
     setTimeout,
     URLSearchParams,
     window: { location },
-    document: { body: { innerText: body } },
+    document: { cookie: "a=1; csrf=tok%3D1; b=2", body: { innerText: body } },
     currentTask: {
       recordId: "rec1",
       sizeMap: {},
@@ -58,7 +58,8 @@ function page({ task, path = "/account/offers", ask = 20000, active = [], body =
         }
       }
     },
-    fetch: async (url, { method, body: sentBody }) => {
+    fetch: async (url, { method, headers, body: sentBody }) => {
+      if (method !== "GET" && headers["X-CSRF-TOKEN"] !== "tok=1") return reply(403);
       if (method !== "GET") calls.push(`${method} ${url} ${sentBody || ""}`.trim());
       const name = Object.keys(status).find((key) => url.includes(key));
       if (name) return reply(status[name]);

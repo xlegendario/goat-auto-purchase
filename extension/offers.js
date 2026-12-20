@@ -18,11 +18,23 @@ class OfferBlocked extends Error {}
 const isOfferTask = (task) => String(task?.type || "").startsWith("GOAT_OFFER_");
 const pause = (from, to) => sleep(from + Math.random() * (to - from));
 
+// GOAT's own pages send this session token with every change; without it a
+// change is refused with a 403.
+function csrfToken() {
+  const found = document.cookie.split("; ").find((row) => row.startsWith("csrf="));
+  if (!found) throw new Error("No GOAT session token found, nothing was sent");
+  return decodeURIComponent(found.slice("csrf=".length));
+}
+
 async function offerApi(path, { method = "GET", body } = {}) {
   const res = await fetch(path, {
     method,
     credentials: "include",
-    headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: {
+      Accept: "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(method === "GET" ? {} : { "X-CSRF-TOKEN": csrfToken() })
+    },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
 
@@ -30,7 +42,10 @@ async function offerApi(path, { method = "GET", body } = {}) {
 
   // Refused, too many requests, or a page instead of an answer: stop, do not
   // try again. The backend pauses the offers.
-  if ([401, 403, 429].includes(res.status)) throw new OfferBlocked(`GOAT ${name} answered ${res.status}`);
+  if ([401, 403, 429].includes(res.status)) {
+    const reply = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 120);
+    throw new OfferBlocked(`GOAT ${name} answered ${res.status} ${reply}`.trim());
+  }
   if (!res.ok) {
     const error = new Error(`GOAT ${name} answered ${res.status}`);
     error.status = res.status;
