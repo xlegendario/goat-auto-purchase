@@ -20,6 +20,7 @@ const PACE_MS = 20 * 1000;
 const REMOVE_RETRY_MS = 2 * 60 * 1000;
 const PLACE_RETRY_MS = 12 * 60 * 60 * 1000;
 const BLOCK_PAUSE_MS = 6 * 60 * 60 * 1000;
+const DRY_RUN_RETRY_MS = 15 * 60 * 1000;   // short, so switching to live starts soon
 const BUY_NOW_RETRY_MS = 6 * 60 * 60 * 1000;
 const BUY_NOW_VALID_MS = 15 * 60 * 1000;
 const GONE_AFTER_MS = 10 * 60 * 1000;
@@ -263,7 +264,7 @@ export async function submitOfferResult(recordId, payload) {
   }
 
   if (status === "OFFER_DRY_RUN") {
-    locks.set(recordId, now + BLOCK_PAUSE_MS);
+    locks.set(recordId, now + DRY_RUN_RETRY_MS);
     return { dryRun: true };
   }
 
