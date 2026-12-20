@@ -1,6 +1,7 @@
 import { fetchOfferRecords, fetchSizeRow, findOrderByGoatNumber, updateOrder } from "./airtable.js";
 import { buildSizeMap } from "./sizeNormalization.js";
 import { postToDiscord } from "./runnerHealth.js";
+import { skuFor, tryOtherSku } from "./skuChoice.js";
 import {
   canPlace,
   first,
@@ -95,7 +96,7 @@ export async function nextOfferTask({ runner, matches, step }) {
     return {
       type,
       recordId: record.id,
-      sku: first(record.fields["SKU"]),
+      sku: skuFor(record.id, first(record.fields["SKU"])),
       offerId: String(first(record.fields["GOAT Offer ID"]) || ""),
       goatUrl: "https://www.goat.com/account/offers",
       runner,
@@ -270,6 +271,12 @@ export async function submitOfferResult(recordId, payload) {
 
   if (status === "OFFER_FAILED") {
     const removing = payload.type === "GOAT_OFFER_REMOVE";
+
+    if (/^No GOAT product for SKU/.test(payload.errorMessage || "") && tryOtherSku(recordId)) {
+      locks.delete(recordId);
+      return { otherSku: true };
+    }
+
     locks.set(recordId, now + REMOVE_RETRY_MS);
     if (payload.type === "GOAT_OFFER_PLACE") retryAt.set(recordId, now + PLACE_RETRY_MS);
 

@@ -1,5 +1,6 @@
 import { updateOrder } from "./airtable.js";
 import { STATUS } from "./constants.js";
+import { tryOtherSku } from "./skuChoice.js";
 
 function moneyOrNull(value) {
   const num = Number(value);
@@ -42,6 +43,14 @@ export async function submitTaskResult(recordId, payload) {
 
   if (!ALLOWED_STATUSES.has(status)) {
     throw new Error(`Invalid GOAT result status: ${status}`);
+  }
+
+  // Nothing was bought; the shoe has another SKU to search by.
+  if (status === STATUS.PRODUCT_NOT_FOUND && tryOtherSku(recordId)) {
+    return await updateOrder(recordId, {
+      "GOAT LastAction": "RETRY_ALLOWED",
+      "GOAT ErrorMessage": textOrEmpty(payload.errorMessage)
+    });
   }
 
   const now = new Date().toISOString();

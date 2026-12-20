@@ -5,6 +5,8 @@
  * at the same time. Both climb over 24 hours from the moment offers started.
  * All amounts here are the total we pay in euro: offer plus GOAT's shipping.
  */
+import { skuParts } from "./skuChoice.js";
+
 export const RAMP_HOURS = 24;
 export const MAX_ORDER_AGE_HOURS = 144;
 export const RAISE_STEP_EUR = 2;
@@ -153,14 +155,14 @@ export function judgeOffer(fields, sweep) {
   const size = Number(text(fields["GOAT Offer Size"]));
   const placed = Date.parse(first(fields["GOAT Offer Placed At"]) || "");
   const compact = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const sku = compact(text(fields["SKU"]));
+  const skus = skuParts(text(fields["SKU"])).map(compact);
 
   const order =
     (number && sweep.orders.find((row) => String(row.number) === number)) ||
     sweep.orders.find(
       (row) =>
         !sweep.taken?.has(String(row.number)) &&
-        compact(row.sku) === sku &&
+        skus.includes(compact(row.sku)) &&
         Number(row.size) === size &&
         Date.parse(row.purchasedAt || "") >= placed
     );

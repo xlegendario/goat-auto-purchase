@@ -5,6 +5,7 @@ import {
   updateOrder
 } from "./airtable.js";
 import { resolveGoatUrlBySku } from "./goatSlug.js";
+import { skuFor } from "./skuChoice.js";
 import { buildSizeMap } from "./sizeNormalization.js";
 import { STATUS } from "./constants.js";
 import { nextOfferTask } from "./offers.js";
@@ -163,7 +164,7 @@ export async function getNextTask({ runnerName, accountGroupKey, offers = false 
     const record = eligible[0];
     const f = record.fields;
 
-    const sku = getSku(f);
+    const sku = getSku(f) && skuFor(record.id, getSku(f));
     const brand = getBrand(f);
     const euSize = normalizeLookup(f["Size"]);
     const maxBuyingPrice = buyNow ? buyNow.limit : purchaseLimit(f);
