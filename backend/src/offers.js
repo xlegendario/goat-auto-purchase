@@ -1,5 +1,5 @@
-import { fetchOfferRecords, fetchSizeRow, findOrderByGoatNumber, updateOrder } from "./airtable.js";
-import { buildSizeMap } from "./sizeNormalization.js";
+import { fetchOfferRecords, findOrderByGoatNumber, updateOrder } from "./airtable.js";
+import { sizeMapFor, tryAllScales } from "./sizeLookup.js";
 import { postToDiscord } from "./runnerHealth.js";
 import { skuFor, tryOtherSku } from "./skuChoice.js";
 import {
@@ -12,8 +12,10 @@ import {
   offerIsLive,
   offerKey,
   offerTotalNow,
+  rateFromOffers,
   recentBlocks,
-  stillWanted
+  stillWanted,
+  totalUnderAsk
 } from "./offerRules.js";
 
 const CACHE_MS = 20 * 1000;
@@ -23,6 +25,7 @@ const PACE_MS = 20 * 1000;
 const REMOVE_RETRY_MS = 2 * 60 * 1000;
 const PLACE_RETRY_MS = 12 * 60 * 60 * 1000;
 const DRY_RUN_RETRY_MS = 15 * 60 * 1000;   // short, so switching to live starts soon
+const SIZE_RETRY_MS = 30 * 60 * 1000;
 const BUY_NOW_RETRY_MS = 6 * 60 * 60 * 1000;
 const BUY_NOW_VALID_MS = 15 * 60 * 1000;
 const GONE_AFTER_MS = 10 * 60 * 1000;
@@ -37,6 +40,7 @@ const locks = new Map();       // recordId -> until
 const retryAt = new Map();     // recordId -> time of the next placing attempt
 const buyNow = new Map();      // recordId -> { at }
 const buyNowTried = new Map(); // recordId -> time
+const askSeen = new Map();     // recordId -> { usd, times }: for sale, but buying it failed
 const missing = new Map();     // recordId -> sweeps in a row it was not seen
 const runners = new Map();     // runner key -> { sweptAt, offerAt, pausedUntil, pauseReason, last }
 
@@ -148,19 +152,32 @@ export async function nextOfferTask({ runner, matches, step }) {
   if (!chosen) return null;
 
   const fields = chosen.fields;
-  const sizeRow = await fetchSizeRow(first(fields["Brand"]), first(fields["Size"]));
+  locks.set(chosen.id, now + LOCK_MS);
+  const { sizeMap, error, temporary } = await sizeMapFor({
+    recordId: chosen.id,
+    brand: first(fields["Brand"]),
+    euSize: first(fields["Size"])
+  });
 
-  if (!sizeRow) {
-    retryAt.set(chosen.id, now + PLACE_RETRY_MS);
-    await write(chosen.id, { "GOAT Offer Error": "Size normalization not found" });
+  if (!sizeMap) {
+    locks.set(chosen.id, now + SIZE_RETRY_MS);
+    retryAt.set(chosen.id, now + (temporary ? SIZE_RETRY_MS : PLACE_RETRY_MS));
+    await write(chosen.id, { "GOAT Offer Error": String(error).slice(0, 300) });
     return null;
   }
 
+  const mayBuyNow = !(now - (buyNowTried.get(chosen.id) || 0) < BUY_NOW_RETRY_MS);
+  if (mayBuyNow) askSeen.delete(chosen.id);
+
+  const limit = offerTotalNow(fields, now);
+  const ask = askSeen.get(chosen.id);
+  const rate = ask ? rateFromOffers(cache.records.filter((record) => offerIsLive(record.fields))) : null;
+
   return lock(chosen, update ? "GOAT_OFFER_UPDATE" : "GOAT_OFFER_PLACE", {
-    sizeMap: buildSizeMap(sizeRow),
-    maxTotal: offerTotalNow(fields, now),
+    sizeMap,
+    maxTotal: rate ? Math.min(limit, totalUnderAsk(ask.usd, rate, ask.times)) : limit,
     lastTotal: Number(first(fields["GOAT Offer Total"])) || null,
-    mayBuyNow: !(now - (buyNowTried.get(chosen.id) || 0) < BUY_NOW_RETRY_MS),
+    mayBuyNow,
     merchant: merchantOf(fields)
   });
 }
@@ -278,6 +295,20 @@ export async function submitOfferResult(recordId, payload) {
     if (/^No GOAT product for SKU/.test(payload.errorMessage || "") && tryOtherSku(recordId)) {
       locks.delete(recordId);
       return { otherSku: true };
+    }
+
+    if (/^No .+ size for EU/.test(payload.errorMessage || "") && tryAllScales(recordId)) {
+      locks.delete(recordId);
+      return { allScales: true };
+    }
+
+    const forSale = String(payload.errorMessage || "").match(/^For sale at \$([\d.]+), buying it was tried already/);
+    const times = (askSeen.get(recordId)?.times || 0) + 1;
+    if (forSale && !payload.offerRemoved && times <= 3) {
+      buyNowTried.set(recordId, buyNowTried.get(recordId) || now);
+      askSeen.set(recordId, { usd: Number(forSale[1]), times });
+      locks.delete(recordId);
+      return { underAsk: true };
     }
 
     locks.set(recordId, now + REMOVE_RETRY_MS);

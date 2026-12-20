@@ -171,6 +171,26 @@ export function judgeOffer(fields, sweep) {
 }
 
 /*
+ * Buying a pair outright failed while it is for sale within our limit. Until
+ * that is tried again the order gets an offer just under the asking price
+ * instead of none. The rate comes from our own offers out on GOAT: each total
+ * was rounded down to whole dollars, so the lowest ratio is the closest.
+ */
+export const GOAT_SHIPPING_USD = 15.31;
+
+export function rateFromOffers(records) {
+  const rates = records
+    .map(({ fields }) => Number(first(fields["GOAT Offer Total"])) / (Number(first(fields["GOAT Offer USD"])) + GOAT_SHIPPING_USD))
+    .filter((rate) => rate > 0.6 && rate < 1.4);
+
+  return rates.length ? Math.min(...rates) : null;
+}
+
+export function totalUnderAsk(askUsd, rate, stepsUnder = 1) {
+  return Math.floor((askUsd - 2 * stepsUnder + GOAT_SHIPPING_USD) * rate * 100) / 100;
+}
+
+/*
  * How long to place no offers after GOAT refused a request. One refusal is
  * often a passing check (20-12-2026: the next request worked again), so it
  * starts short; more of them within a day and GOAT means it.

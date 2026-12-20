@@ -61,6 +61,8 @@ async function onPageReady() {
   if (flowStarted) return;
   flowStarted = true;
 
+  if (switchToEuro()) return;
+
   setTimeout(() => {
     runGoatFlow().catch((err) => {
       console.error("GOAT flow failed:", err);
@@ -71,6 +73,24 @@ async function onPageReady() {
       });
     });
   }, 2000);
+}
+
+/*
+ * All limits are in euro, and the page is read for a euro price. GOAT fell
+ * back to dollars on 20-12-2026 and no pair could be bought any more. The
+ * currency is a cookie of GOAT's; set it back and load the page again, at
+ * most once in ten minutes and never in the middle of a checkout.
+ */
+function switchToEuro() {
+  if (window.location.pathname.includes("/checkout")) return false;
+
+  const current = document.cookie.split("; ").find((row) => row.startsWith("currency="))?.slice("currency=".length);
+  if (current === "EUR" || Date.now() - Number(sessionStorage.getItem("lojiqEuroAt")) < 10 * 60 * 1000) return false;
+
+  sessionStorage.setItem("lojiqEuroAt", String(Date.now()));
+  document.cookie = "currency=EUR; path=/; max-age=31536000";
+  window.location.reload();
+  return true;
 }
 
 async function shouldForceStopRunner() {

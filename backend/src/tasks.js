@@ -1,12 +1,11 @@
 import {
   fetchGoatPurchaseCandidates,
   fetchGoatOrderSyncCandidates,
-  fetchSizeRow,
   updateOrder
 } from "./airtable.js";
 import { resolveGoatUrlBySku } from "./goatSlug.js";
 import { skuFor } from "./skuChoice.js";
-import { buildSizeMap } from "./sizeNormalization.js";
+import { sizeMapFor } from "./sizeLookup.js";
 import { STATUS } from "./constants.js";
 import { nextOfferTask } from "./offers.js";
 import { mainPurchaseLimit } from "./offerRules.js";
@@ -200,19 +199,17 @@ export async function getNextTask({ runnerName, accountGroupKey, offers = false 
       useGoatSearchFallback = true;
     }
 
-    const sizeRow = await fetchSizeRow(brand, euSize);
+    const { sizeMap, error: sizeError } = await sizeMapFor({ recordId: record.id, brand, euSize });
 
-    if (!sizeRow) {
+    if (!sizeMap) {
       await failRecord(
         record.id,
         STATUS.SIZE_NOT_FOUND,
-        `Size normalization not found for Brand=${brand}, EU Size=${euSize}`
+        sizeError
       );
 
       return null;
     }
-
-    const sizeMap = buildSizeMap(sizeRow);
 
     await updateOrder(record.id, {
       "GOAT LastAction": STATUS.IN_PROGRESS,

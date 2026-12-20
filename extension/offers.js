@@ -320,7 +320,7 @@ function checkoutUsd(label) {
 
 function checkoutShowsSize(size) {
   const exact = String(size).replace(".", "\\.");
-  return new RegExp(`size:\\s*us[^\\d\\n]*${exact}(?![\\d.])`, "i").test(document.body.innerText || "");
+  return new RegExp(`size:\\s*(?:us|eu)[^\\d\\n]*${exact}(?![\\d.])`, "i").test(document.body.innerText || "");
 }
 
 async function offerCheckout() {
