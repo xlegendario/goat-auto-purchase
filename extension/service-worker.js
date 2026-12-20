@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js";
+import { CONFIG, RUNNER_PROFILES } from "./config.js";
 
 let isRunnerEnabled = false;
 let isTaskInProgress = false;
@@ -38,6 +38,34 @@ async function clearCurrentTaskState() {
     currentTask: null,
     currentTaskStartedAt: null
   });
+}
+
+// The runner identity lives in chrome.storage (see config.js for why).
+async function getRunnerProfile() {
+  const { runnerProfileKey } = await chrome.storage.local.get("runnerProfileKey");
+  const profile = Object.hasOwn(RUNNER_PROFILES, runnerProfileKey || "")
+    ? RUNNER_PROFILES[runnerProfileKey]
+    : null;
+  return profile ? { key: runnerProfileKey, ...profile } : null;
+}
+
+async function requireRunnerProfile() {
+  const profile = await getRunnerProfile();
+  if (!profile) throw new Error("Choose which runner this browser is first, then click Save runner");
+  return profile;
+}
+
+async function setRunnerProfile(key) {
+  if (!Object.hasOwn(RUNNER_PROFILES, key || "")) throw new Error(`Unknown runner: ${key}`);
+
+  // Switching mid-run would report this account's work under the other one.
+  await loadState();
+  if (isRunnerEnabled || isTaskInProgress) {
+    throw new Error("Stop the runner and let the current task finish before choosing another runner");
+  }
+
+  await chrome.storage.local.set({ runnerProfileKey: key });
+  return getRunnerProfile();
 }
 
 async function ensureWatchdog() {
@@ -110,6 +138,10 @@ async function updateFailureStreak(failed, failure = null) {
 
 async function sendHeartbeat({ force = false, runnerEnabled = true } = {}) {
   if (!force && Date.now() - lastHeartbeatAt < HEARTBEAT_INTERVAL_MS) return;
+
+  const profile = await getRunnerProfile();
+  if (!profile) return;
+
   lastHeartbeatAt = Date.now();
 
   const data = await chrome.storage.local.get([
@@ -129,8 +161,8 @@ async function sendHeartbeat({ force = false, runnerEnabled = true } = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        runnerName: CONFIG.RUNNER_NAME,
-        accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY,
+        runnerName: profile.RUNNER_NAME,
+        accountGroupKey: profile.ACCOUNT_GROUP_KEY,
         runnerEnabled,
         extensionVersion: chrome.runtime.getManifest().version,
         ...data
@@ -269,6 +301,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "SET_RUNNER_PROFILE") {
+    setRunnerProfile(message.key)
+      .then((profile) => sendResponse({ ok: true, runnerProfileKey: profile.key }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+
+    return true;
+  }
+
   if (message.type === "GET_RUNNER_STATUS") {
     loadState().then(async () => {
       const data = await chrome.storage.local.get([
@@ -282,9 +322,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         "lastTimeoutTask"
       ]);
       const watchdog = await chrome.alarms.get(WATCHDOG_ALARM_NAME);
+      const profile = await getRunnerProfile();
 
       sendResponse({
         ok: true,
+        extensionVersion: chrome.runtime.getManifest().version,
+        runnerProfileKey: profile ? profile.key : null,
+        runnerProfiles: Object.entries(RUNNER_PROFILES).map(([key, p]) => ({ key, label: p.label })),
         isRunnerEnabled,
         isTaskInProgress,
         forceStop: data.forceStop === true,
@@ -298,8 +342,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         lastTimeoutTask: data.lastTimeoutTask || null,
         config: {
           backendUrl: CONFIG.BACKEND_URL,
-          runnerName: CONFIG.RUNNER_NAME,
-          accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY,
+          runnerName: profile ? profile.RUNNER_NAME : null,
+          accountGroupKey: profile ? profile.ACCOUNT_GROUP_KEY : null,
           dryRun: CONFIG.DRY_RUN
         }
       });
@@ -394,6 +438,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 async function startRunner() {
+  const profile = await requireRunnerProfile();
+
   isRunnerEnabled = true;
 
   await chrome.alarms.clear(RUNNER_ALARM_NAME);
@@ -415,7 +461,7 @@ async function startRunner() {
 
   return {
     ok: true,
-    message: "GOAT runner started",
+    message: `GOAT runner started as ${profile.label}`,
     isRunnerEnabled,
     dryRun: CONFIG.DRY_RUN
   };
@@ -484,6 +530,21 @@ async function runLoop() {
     await loadState();
 
     if (!isRunnerEnabled) return;
+
+    // A runner that was on before an update to this version has no identity
+    // yet: off until somebody chooses one.
+    if (!(await getRunnerProfile())) {
+      isRunnerEnabled = false;
+      await clearCurrentTaskState();
+      await chrome.alarms.clear(RUNNER_ALARM_NAME);
+      await chrome.alarms.clear(WATCHDOG_ALARM_NAME);
+      await chrome.storage.local.set({
+        runnerEnabled: false,
+        lastErrorAt: new Date().toISOString(),
+        lastError: "No runner chosen for this browser, runner stopped"
+      });
+      return;
+    }
 
     await ensureWatchdog();
     await chrome.storage.local.set({ lastLoopAt: new Date().toISOString() });
@@ -567,14 +628,16 @@ async function handleSingleTask() {
 }
 
 async function fetchNextTask() {
+  const profile = await requireRunnerProfile();
+
   const res = await fetchWithTimeout(`${CONFIG.BACKEND_URL}/tasks/next`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      runnerName: CONFIG.RUNNER_NAME,
-      accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY,
+      runnerName: profile.RUNNER_NAME,
+      accountGroupKey: profile.ACCOUNT_GROUP_KEY,
       offers: true,
       extensionVersion: chrome.runtime.getManifest().version
     })
@@ -594,6 +657,8 @@ async function submitTaskResult(payload) {
     throw new Error("Missing recordId in GOAT task result");
   }
 
+  const profile = await requireRunnerProfile();
+
   const res = await fetchWithTimeout(`${CONFIG.BACKEND_URL}/tasks/${payload.recordId}/result`, {
     method: "POST",
     headers: {
@@ -602,8 +667,8 @@ async function submitTaskResult(payload) {
     body: JSON.stringify({
       ...payload,
       runner: {
-        runnerName: CONFIG.RUNNER_NAME.toLowerCase(),
-        accountGroupKey: CONFIG.ACCOUNT_GROUP_KEY.toLowerCase()
+        runnerName: profile.RUNNER_NAME.toLowerCase(),
+        accountGroupKey: profile.ACCOUNT_GROUP_KEY.toLowerCase()
       }
     })
   });
