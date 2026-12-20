@@ -61,7 +61,7 @@ async function onPageReady() {
   if (flowStarted) return;
   flowStarted = true;
 
-  if (switchToEuro()) return;
+  if (switchToNetherlands()) return;
 
   setTimeout(() => {
     runGoatFlow().catch((err) => {
@@ -76,19 +76,26 @@ async function onPageReady() {
 }
 
 /*
- * All limits are in euro, and the page is read for a euro price. GOAT fell
- * back to dollars on 20-12-2026 and no pair could be bought any more. The
- * currency is a cookie of GOAT's; set it back and load the page again, at
- * most once in ten minutes and never in the middle of a checkout.
+ * All limits are in euro with Dutch taxes, and the page is read for that
+ * price. On 20-12-2026 GOAT fell back to the United States in dollars and no
+ * pair could be bought any more. Region and currency are cookies of GOAT's;
+ * without localeOverride every address without /en-nl/ sets them back to the
+ * United States. Set all three, as GOAT's own Location Preferences does, and
+ * load the page again: at most once in ten minutes, never in a checkout.
  */
-function switchToEuro() {
+const SHOP_COOKIES = { country: "NL", currency: "EUR", localeOverride: "true" };
+
+function switchToNetherlands() {
   if (window.location.pathname.includes("/checkout")) return false;
 
-  const current = document.cookie.split("; ").find((row) => row.startsWith("currency="))?.slice("currency=".length);
-  if (current === "EUR" || Date.now() - Number(sessionStorage.getItem("lojiqEuroAt")) < 10 * 60 * 1000) return false;
+  const set = document.cookie.split("; ");
+  const missing = Object.entries(SHOP_COOKIES).some(([name, value]) => !set.includes(`${name}=${value}`));
+  if (!missing || Date.now() - Number(sessionStorage.getItem("lojiqRegionAt")) < 10 * 60 * 1000) return false;
 
-  sessionStorage.setItem("lojiqEuroAt", String(Date.now()));
-  document.cookie = "currency=EUR; path=/; max-age=31536000";
+  sessionStorage.setItem("lojiqRegionAt", String(Date.now()));
+  for (const [name, value] of Object.entries(SHOP_COOKIES)) {
+    document.cookie = `${name}=${value}; path=/; max-age=31536000`;
+  }
   window.location.reload();
   return true;
 }
