@@ -3,6 +3,7 @@ import { buildSizeMap } from "./sizeNormalization.js";
 import { postToDiscord } from "./runnerHealth.js";
 import { skuFor, tryOtherSku } from "./skuChoice.js";
 import {
+  blockPauseMs,
   canPlace,
   first,
   judgeOffer,
@@ -11,6 +12,7 @@ import {
   offerIsLive,
   offerKey,
   offerTotalNow,
+  recentBlocks,
   stillWanted
 } from "./offerRules.js";
 
@@ -20,7 +22,6 @@ const LOCK_MS = 4 * 60 * 1000;
 const PACE_MS = 20 * 1000;
 const REMOVE_RETRY_MS = 2 * 60 * 1000;
 const PLACE_RETRY_MS = 12 * 60 * 60 * 1000;
-const BLOCK_PAUSE_MS = 6 * 60 * 60 * 1000;
 const DRY_RUN_RETRY_MS = 15 * 60 * 1000;   // short, so switching to live starts soon
 const BUY_NOW_RETRY_MS = 6 * 60 * 60 * 1000;
 const BUY_NOW_VALID_MS = 15 * 60 * 1000;
@@ -40,7 +41,7 @@ const missing = new Map();     // recordId -> sweeps in a row it was not seen
 const runners = new Map();     // runner key -> { sweptAt, offerAt, pausedUntil, pauseReason, last }
 
 const runnerState = (key) => {
-  if (!runners.has(key)) runners.set(key, { sweptAt: 0, offerAt: 0, pausedUntil: 0 });
+  if (!runners.has(key)) runners.set(key, { sweptAt: 0, offerAt: 0, pausedUntil: 0, blocks: [] });
   return runners.get(key);
 };
 
@@ -195,13 +196,15 @@ export async function submitOfferResult(recordId, payload) {
 
   if (status === "OFFER_BLOCKED") {
     const fresh = !(state.pausedUntil > now);
-    state.pausedUntil = now + BLOCK_PAUSE_MS;
+    if (fresh) state.blocks = recentBlocks(state.blocks, now);
+    const pauseMs = blockPauseMs(state.blocks.length);
+    state.pausedUntil = Math.max(state.pausedUntil, now + pauseMs);
     state.pauseReason = payload.errorMessage || "blocked";
     locks.delete(recordId);
 
     if (fresh) {
       await postToDiscord(
-        `🟠 **${payload.runner?.runnerName || "GOAT runner"}** · GOAT offers: GOAT refused a request, so no new offers for 6 hours. Bids on StockX go on. \`${String(state.pauseReason).slice(0, 250)}\``
+        `🟠 **${payload.runner?.runnerName || "GOAT runner"}** · GOAT offers: GOAT refused a request, so no new offers for ${pauseMs / 60000} minutes. Bids on StockX go on. \`${String(state.pauseReason).slice(0, 250)}\``
       );
     }
     return { paused: true };

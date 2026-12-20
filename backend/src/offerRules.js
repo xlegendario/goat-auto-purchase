@@ -169,3 +169,16 @@ export function judgeOffer(fields, sweep) {
 
   return order ? { state: "accepted", order } : { state: "gone" };
 }
+
+/*
+ * How long to place no offers after GOAT refused a request. One refusal is
+ * often a passing check (20-12-2026: the next request worked again), so it
+ * starts short; more of them within a day and GOAT means it.
+ */
+const BLOCK_PAUSES_MS = [15, 60, 360].map((minutes) => minutes * 60 * 1000);
+
+export const recentBlocks = (blocks, now) =>
+  [...(blocks || []).filter((at) => now - at < 24 * 60 * 60 * 1000), now];
+
+export const blockPauseMs = (count) =>
+  BLOCK_PAUSES_MS[Math.min(Math.max(count, 1), BLOCK_PAUSES_MS.length) - 1];
