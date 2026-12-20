@@ -1,7 +1,7 @@
 import { fetchOfferRecords, findOrderByGoatNumber, updateOrder } from "./airtable.js";
 import { sizeMapFor, tryAllScales } from "./sizeLookup.js";
 import { postToDiscord } from "./runnerHealth.js";
-import { skuFor, tryOtherSku } from "./skuChoice.js";
+import { skuFor, skuParts, tryOtherSku } from "./skuChoice.js";
 import {
   blockPauseMs,
   canPlace,
@@ -325,6 +325,7 @@ export async function submitOfferResult(recordId, payload) {
 
 async function applySweep(payload, now, iso) {
   const sweep = { active: payload.active || [], orders: payload.orders || [] };
+  runnerState(runnerKeyOf(payload.runner || {})).purchases = { at: iso, orders: sweep.orders };
   const { matches } = payload;
   const mine = (await records({ fresh: true })).filter((record) => matches(record.fields));
   const result = { live: 0, accepted: [], gone: [] };
@@ -401,6 +402,28 @@ async function applySweep(payload, now, iso) {
   }
 
   return result;
+}
+
+/*
+ * Whether a shoe is among the recent purchases the runner saw on its GOAT
+ * account. For an order that hangs on "purchase in progress": nothing may be
+ * bid on it before this says it was not bought. `oldest` shows how far back
+ * the list goes.
+ */
+export function purchasesOf(runnerName, sku) {
+  const compact = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const seen = [...runners].find(([key]) => key.startsWith(`${runnerName}|`))?.[1].purchases;
+  if (!seen) return null;
+
+  const skus = skuParts(sku).map(compact);
+  return {
+    at: seen.at,
+    count: seen.orders.length,
+    oldest: seen.orders.map((order) => order.purchasedAt).filter(Boolean).sort()[0] || null,
+    matches: seen.orders
+      .filter((order) => skus.includes(compact(order.sku)))
+      .map(({ number, size, status, purchasedAt }) => ({ number, size, status, purchasedAt }))
+  };
 }
 
 export function offerStatus() {

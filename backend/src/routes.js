@@ -1,6 +1,6 @@
 import express from "express";
 import { getNextTask, recordMatchesRunner } from "./tasks.js";
-import { offerStatus, submitOfferResult } from "./offers.js";
+import { offerStatus, purchasesOf, submitOfferResult } from "./offers.js";
 import { submitTaskResult } from "./results.js";
 import { recordHeartbeat, getRunnerHealth } from "./runnerHealth.js";
 
@@ -71,6 +71,13 @@ router.post("/runner/heartbeat", (req, res) => {
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
+});
+
+router.get("/offers/bought", (req, res) => {
+  const { runner, sku } = req.query;
+  if (!runner || !sku) return res.status(400).json({ ok: false, error: "runner and sku are required" });
+
+  res.json({ ok: true, result: purchasesOf(String(runner), String(sku)) });
 });
 
 router.get("/offers/status", (req, res) => {

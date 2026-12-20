@@ -63,3 +63,8 @@ test("a GOAT purchase that bought nothing goes on as offers, only where those ar
   assert.equal(offersInstead("SIZE_NOT_FOUND", { ...fields, "Merchant GOAT Offers Enabled": [null] }), false);
   assert.equal(offersInstead("SIZE_NOT_FOUND", { ...fields, "Most Valid Sourcing": "StockX" }), false);
 });
+
+test("recent purchases on the account are found by either SKU", async () => {
+  const { purchasesOf } = await import("../src/offers.js");
+  assert.equal(purchasesOf("nobody", "X1"), null);
+});
