@@ -144,6 +144,21 @@ export function mainPurchaseLimit(fields, now = Date.now()) {
 }
 
 /*
+ * The engine chose to buy on GOAT, and for sure nothing was bought. Such an
+ * order would wait there with no bid anywhere; as "StockX" it gets offers on
+ * both. Payment, address and unknown failures stay for a person.
+ */
+export function offersInstead(status, fields) {
+  return (
+    ["NO_VALID_PRICE", "SIZE_NOT_FOUND", "PRODUCT_NOT_FOUND"].includes(status) &&
+    !!fields &&
+    isOn(fields["Merchant GOAT Offers Enabled"]) &&
+    text(fields["Fulfillment Status"]) === "Outsource" &&
+    text(fields["Most Valid Sourcing"]) === "GOAT"
+  );
+}
+
+/*
  * What became of an offer, from the runner's list of live offers and recent
  * orders: "live", "accepted" (with the order) or "gone".
  */

@@ -52,3 +52,14 @@ test("the offer lands just under the asking price", () => {
   }
   assert.equal(rateFromOffers([]), null);
 });
+
+test("a GOAT purchase that bought nothing goes on as offers, only where those are on", async () => {
+  const { offersInstead } = await import("../src/offerRules.js");
+  const fields = { "Merchant GOAT Offers Enabled": [true], "Fulfillment Status": "Outsource", "Most Valid Sourcing": "GOAT" };
+  assert.equal(offersInstead("SIZE_NOT_FOUND", fields), true);
+  assert.equal(offersInstead("NO_VALID_PRICE", fields), true);
+  assert.equal(offersInstead("PURCHASE_FAILED", fields), false);
+  assert.equal(offersInstead("PURCHASED", fields), false);
+  assert.equal(offersInstead("SIZE_NOT_FOUND", { ...fields, "Merchant GOAT Offers Enabled": [null] }), false);
+  assert.equal(offersInstead("SIZE_NOT_FOUND", { ...fields, "Most Valid Sourcing": "StockX" }), false);
+});

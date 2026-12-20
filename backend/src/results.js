@@ -1,6 +1,7 @@
 import { updateOrder } from "./airtable.js";
 import { STATUS } from "./constants.js";
 import { tryOtherSku } from "./skuChoice.js";
+import { offersInstead } from "./offerRules.js";
 
 function moneyOrNull(value) {
   const num = Number(value);
@@ -101,5 +102,11 @@ export async function submitTaskResult(recordId, payload) {
     }
   }
 
-  return await updateOrder(recordId, fields);
+  const updated = await updateOrder(recordId, fields);
+
+  if (offersInstead(status, updated?.fields)) {
+    return await updateOrder(recordId, { "Most Valid Sourcing": "StockX" });
+  }
+
+  return updated;
 }
