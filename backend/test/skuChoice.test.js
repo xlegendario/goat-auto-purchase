@@ -28,3 +28,17 @@ test("an accepted offer is recognised by either SKU", () => {
   const state = (sku) => judgeOffer(fields, { active: [], orders: [{ ...order, sku }] }).state;
   assert.deepEqual(["IH1118 600", "IU5424 600", "IU5424 601"].map(state), ["accepted", "accepted", "gone"]);
 });
+
+test("GOAT refusing an offer on the first SKU moves on to the second", async () => {
+  const { submitOfferResult } = await import("../src/offers.js");
+  const sku = "DL408-0490/1183C102-751";
+  assert.equal(skuFor("recRefused", sku), "DL408-0490");
+  const result = await submitOfferResult("recRefused", {
+    type: "GOAT_OFFER_PLACE",
+    status: "OFFER_FAILED",
+    errorMessage: "GOAT POST /web-api/v1/wants answered 422",
+    runner: { runnerName: "test-runner" }
+  });
+  assert.deepEqual(result, { otherSku: true });
+  assert.equal(skuFor("recRefused", sku), "1183C102-751");
+});

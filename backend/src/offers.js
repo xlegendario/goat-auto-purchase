@@ -292,7 +292,8 @@ export async function submitOfferResult(recordId, payload) {
   if (status === "OFFER_FAILED") {
     const removing = payload.type === "GOAT_OFFER_REMOVE";
 
-    if (/^No GOAT product for SKU/.test(payload.errorMessage || "") && tryOtherSku(recordId)) {
+    // Not known, or GOAT takes no offers on that page (422).
+    if (/^No GOAT product for SKU|^GOAT POST \/web-api\/v1\/wants answered 422/.test(payload.errorMessage || "") && tryOtherSku(recordId)) {
       locks.delete(recordId);
       return { otherSku: true };
     }
