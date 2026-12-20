@@ -35,6 +35,8 @@ const GONE_AFTER_SWEEPS = 2;
 // stop, not a target: there are about 130 orders for the main account.
 const maxLive = () => Number(process.env.GOAT_OFFER_MAX_LIVE ?? 250);
 
+const startedAt = new Date().toISOString(); // everything below starts empty at a restart
+
 let cache = { at: 0, records: [] };
 const locks = new Map();       // recordId -> until
 const retryAt = new Map();     // recordId -> time of the next placing attempt
@@ -429,6 +431,7 @@ export function purchasesOf(runnerName, sku) {
 export function offerStatus() {
   const now = Date.now();
   return {
+    startedAt,
     maxLive: maxLive(),
     cachedOrders: cache.records.length,
     withOffer: cache.records.filter((record) => first(record.fields["GOAT Offer ID"])).length,
