@@ -1248,9 +1248,11 @@ async function handleCheckoutPage() {
 
   const finalPrice = extractCheckoutTotal();
 
-  if (!Number.isFinite(finalPrice)) {
+  if (!Number.isFinite(finalPrice) || finalPrice < MIN_PLAUSIBLE_PRICE) {
     await reportTaskResult("PURCHASE_FAILED", {
-      errorMessage: "Could not extract GOAT checkout total",
+      errorMessage: Number.isFinite(finalPrice)
+        ? `GOAT checkout total read as ${finalPrice}, which cannot be right; not buying`
+        : "Could not extract GOAT checkout total",
       boughtSize
     });
     return;
@@ -1839,14 +1841,41 @@ function extractFirstEuroPrice(text) {
   return parseMoney(match[1]);
 }
 
+/*
+ * Euro amounts as GOAT shows them. The old reader turned only the first comma
+ * into a point, so "€2,353" was 2.35 and passed every max-price check; on
+ * StockX that bought a pair of 2353 on a max of 1692 (ORD-040317, 19-12-2026).
+ */
 function parseMoney(raw) {
-  const cleaned = String(raw || "")
-    .replace(/[^\d.,-]/g, "")
-    .replace(",", ".");
+  const cleaned = String(raw ?? "").replace(/[^\d.,-]/g, "");
+  if (!cleaned) return null;
 
-  const parsed = Number(cleaned);
+  const lastComma = cleaned.lastIndexOf(",");
+  const lastDot = cleaned.lastIndexOf(".");
+  let normalized;
+
+  if (lastComma >= 0 && lastDot >= 0) {
+    // Both: the last one holds the decimals ("1.234,56", "1,234.56").
+    normalized = lastComma > lastDot
+      ? cleaned.replace(/\./g, "").replace(",", ".")
+      : cleaned.replace(/,/g, "");
+  } else if (lastComma >= 0 || lastDot >= 0) {
+    // One kind: three digits after it make it a thousands separator
+    // ("€2,353" is 2353, not 2.35); one or two are decimals.
+    const sep = lastComma >= 0 ? "," : ".";
+    normalized = /^-?\d{1,3}([.,]\d{3})+$/.test(cleaned)
+      ? cleaned.split(sep).join("")
+      : cleaned.replace(sep, ".");
+  } else {
+    normalized = cleaned;
+  }
+
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
+
+// No pair costs this little; a lower amount is a misread page.
+const MIN_PLAUSIBLE_PRICE = 25;
 
 async function waitAfterPaymentClick(last4) {
   console.log("Waiting after selecting GOAT payment:", last4);

@@ -38,11 +38,35 @@ function parseMoney(value) {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "number") return value;
 
-  const cleaned = String(value)
-    .replace(/[^\d.,-]/g, "")
-    .replace(",", ".");
+  const raw = value;
+  // Same reader as the extension: "2,353" is 2353, "1.234,56" is 1234.56.
+  const parsed = (() => {
+    const cleaned = String(raw ?? "").replace(/[^\d.,-]/g, "");
+    if (!cleaned) return null;
 
-  const parsed = Number(cleaned);
+    const lastComma = cleaned.lastIndexOf(",");
+    const lastDot = cleaned.lastIndexOf(".");
+    let normalized;
+
+    if (lastComma >= 0 && lastDot >= 0) {
+      // Both: the last one holds the decimals ("1.234,56", "1,234.56").
+      normalized = lastComma > lastDot
+        ? cleaned.replace(/\./g, "").replace(",", ".")
+        : cleaned.replace(/,/g, "");
+    } else if (lastComma >= 0 || lastDot >= 0) {
+      // One kind: three digits after it make it a thousands separator
+      // ("€2,353" is 2353, not 2.35); one or two are decimals.
+      const sep = lastComma >= 0 ? "," : ".";
+      normalized = /^-?\d{1,3}([.,]\d{3})+$/.test(cleaned)
+        ? cleaned.split(sep).join("")
+        : cleaned.replace(sep, ".");
+    } else {
+      normalized = cleaned;
+    }
+
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : null;
+  })();
 
   return Number.isFinite(parsed) ? parsed : null;
 }
