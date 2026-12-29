@@ -90,10 +90,10 @@ async function usdToEurRate() {
   return rate;
 }
 
-async function recentOrders(rate) {
+async function recentOrders(rate, pages = 2) {
   const rows = [];
 
-  for (let page = 1; page <= 2; page++) {
+  for (let page = 1; page <= pages; page++) {
     const data = await offerApi(`/web-api/v1/orders?filter=buy&page=${page}`);
     if (!Array.isArray(data?.orders)) throw new Error("GOAT's list of orders could not be read");
 
@@ -200,7 +200,7 @@ async function cleanUpUnplaced() {
 async function sweepOffers() {
   const active = await activeOffers();
   await pause(500, 1200);
-  const orders = await recentOrders(await usdToEurRate());
+  const orders = await recentOrders(await usdToEurRate(), Math.min(Number(currentTask.orderPages) || 2, 10));
 
   await reportOffer("OFFER_SWEEP", { active, orders });
 }

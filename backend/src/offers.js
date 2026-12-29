@@ -1,6 +1,7 @@
 import { fetchOfferRecords, findOrderByGoatNumber, updateOrder } from "./airtable.js";
 import { sizeMapFor, tryAllScales } from "./sizeLookup.js";
 import { postToDiscord } from "./runnerHealth.js";
+import { recordPurchaseStatuses } from "./purchaseStatus.js";
 import { skuFor, skuParts, tryOtherSku } from "./skuChoice.js";
 import {
   blockPauseMs,
@@ -20,6 +21,12 @@ import {
 
 const CACHE_MS = 20 * 1000;
 const SWEEP_EVERY_MS = 3 * 60 * 1000;
+// Once an hour the runner reads its orders much further back: GOAT cancels some
+// only after three weeks, and two pages hold about eleven days.
+const DEEP_EVERY_MS = 60 * 60 * 1000;
+const RECENT_PAGES = 2;
+const DEEP_PAGES = 8;
+const RECENT_ORDERS = 50;
 const LOCK_MS = 4 * 60 * 1000;
 const PACE_MS = 20 * 1000;
 const REMOVE_RETRY_MS = 2 * 60 * 1000;
@@ -125,8 +132,11 @@ export async function nextOfferTask({ runner, matches, step }) {
     const open = mine.some((record) => first(record.fields["GOAT Offer ID"]));
     if (open && now - state.sweptAt >= SWEEP_EVERY_MS) {
       state.sweptAt = now;
+      const deep = now - (state.deepAt || 0) >= DEEP_EVERY_MS;
+      if (deep) state.deepAt = now;
       return {
         type: "GOAT_OFFER_SWEEP",
+        orderPages: deep ? DEEP_PAGES : RECENT_PAGES,
         recordId: "sweep",
         goatUrl: "https://www.goat.com/account/offers",
         runner
@@ -326,8 +336,11 @@ export async function submitOfferResult(recordId, payload) {
 }
 
 async function applySweep(payload, now, iso) {
-  const sweep = { active: payload.active || [], orders: payload.orders || [] };
-  runnerState(runnerKeyOf(payload.runner || {})).purchases = { at: iso, orders: sweep.orders };
+  const all = payload.orders || [];
+  const key = runnerKeyOf(payload.runner || {});
+  // An accepted offer is always among the newest orders.
+  const sweep = { active: payload.active || [], orders: all.slice(0, RECENT_ORDERS) };
+  runnerState(key).purchases = { at: iso, orders: sweep.orders };
   const { matches } = payload;
   const mine = (await records({ fresh: true })).filter((record) => matches(record.fields));
   const result = { live: 0, accepted: [], gone: [] };
@@ -403,6 +416,11 @@ async function applySweep(payload, now, iso) {
     }
   }
 
+  // Not waited for: recording where the pairs are must not hold up the runner.
+  recordPurchaseStatuses(key, all, now, { deep: all.length > RECENT_ORDERS })
+    .then((done) => done && (runnerState(key).statuses = { at: iso, ...done }))
+    .catch((err) => console.error("GOAT purchase statuses not recorded:", err.message));
+
   return result;
 }
 
@@ -444,7 +462,8 @@ export function offerStatus() {
           sweptAt: state.sweptAt ? new Date(state.sweptAt).toISOString() : null,
           pausedUntil: state.pausedUntil > now ? new Date(state.pausedUntil).toISOString() : null,
           pauseReason: state.pausedUntil > now ? state.pauseReason : null,
-          last: state.last || null
+          last: state.last || null,
+          statuses: state.statuses || null
         }
       ])
     )

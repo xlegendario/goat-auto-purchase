@@ -102,6 +102,24 @@ export async function findOrderByGoatNumber(orderNumber) {
   return (await fetchAllRecords(url))[0] || null;
 }
 
+// For recording where bought pairs are (purchaseStatus.js).
+export async function findOrdersByGoatNumbers(numbers) {
+  const found = [];
+
+  for (let i = 0; i < numbers.length; i += 30) {
+    const url = new URL(tableUrl(ORDERS_TABLE));
+    const same = numbers.slice(i, i + 30).map((n) => `{GOAT Order Number}&''='${escapeFormulaValue(n)}'`);
+    url.searchParams.set("filterByFormula", `OR(${same.join(",")})`);
+    [
+      "Order ID", "GOAT Order Number", "Merchant GOAT Account Mode",
+      "Purchase Marketplace", "Purchase Status", "Purchase Status Title"
+    ].forEach((field) => url.searchParams.append("fields[]", field));
+    found.push(...(await fetchAllRecords(url)));
+  }
+
+  return found;
+}
+
 export async function fetchGoatOrderSyncCandidates() {
   const url = new URL(tableUrl(ORDERS_TABLE));
 
